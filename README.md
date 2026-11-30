@@ -1,164 +1,271 @@
-# Data-Analytics-Automation
+# Data Analytics Automation
 
-An interactive, report-driven CSV preprocessing tool. It profiles a dataset,
-asks a configured language-model API for preprocessing recommendations,
-validates those recommendations against the available operations, applies
-them, and prints the processed DataFrame.
+An interactive Python application for profiling and preprocessing tabular CSV
+data, recommending a model workflow through a language-model API, and evaluating
+classification or regression models.
 
-## Requirements
+## What the project does
 
-- Python 3.10 or newer
-- The Python dependencies in `requirements.txt`
-- Access to an HTTP API endpoint compatible with the request/response contract
-  described below
+1. Loads a CSV and asks for its target column.
+2. Profiles the data and requests preprocessing recommendations from the
+   configured Qwen API.
+3. Validates recommendations against supported operations and applies them.
+   Categorical encoding is deferred until the selected model workflow needs it.
+4. Collects dataset and model statistics, then asks the API to recommend a
+   model family.
+5. Runs the applicable optimization and evaluation workflow and prints results.
 
-No Ollama server or RAG/knowledge-index setup is needed to run the main
-preprocessing application.
+The app currently accepts one CSV file per run. It prints processed data and
+workflow results to the console; it does not save a processed CSV automatically.
 
-## Setup
+## Models and workflows
 
-Run these commands from the project directory:
+### Classification
+
+- **Logistic Regression** is the classification workflow currently connected
+  to `main.py`. Its optimization can evaluate regularized **Lasso**,
+  **Ridge**, and **Elastic Net** configurations, including probability
+  thresholds.
+- A separate **Random Forest Classifier** workflow is implemented in
+  `random_forest_classifier/` and can be called programmatically. It is not
+  currently dispatched by `main.py`.
+- The recommendation prompt also lists `KNeighborsClassifier`, but this
+  repository does not currently contain a corresponding classification
+  workflow. `main.py` does not train it.
+
+### Regression
+
+`main.py` supports these recommended workflows:
+
+- **K-Nearest Neighbors Regressor** (`knn_regression/`): feature selection,
+  cross-validation, tuning, and holdout evaluation. Scaling is fitted within
+  the training data in each fold to avoid leakage.
+- **Random Forest Regressor** (`random_forest_regression/`): feature selection,
+  bounded hyperparameter search, cross-validation, and holdout evaluation.
+- **Regularized linear regression** (`linear_regression/`): Lasso, Ridge, and
+  Elastic Net model configurations, cross-validation, feature selection, and
+  holdout evaluation. Scaling is fitted on training data only.
+
+Model recommendation is not model training: the API returns a candidate
+ranking, and the local Python workflows perform evaluation. See each model
+package's README for its detailed options and limitations.
+
+## Start the Kaggle Qwen API
+
+The Kaggle startup script is [`kaggle_qwen_api.py`](kaggle_qwen_api.py). To run
+it in Kaggle:
+
+1. Open or create a Kaggle notebook and enable Internet access in the notebook
+   settings so the cell can install Ollama, download `qwen3:8b`, and fetch
+   Cloudflare Tunnel.
+2. In the notebook, add one code cell. Open `kaggle_qwen_api.py` from the
+   repository, copy its entire contents, and paste them into that cell.
+3. Run the cell and wait for **Qwen API is ready!**. The final output prints
+   **API URL** and **API TOKEN**.
+4. Keep that Kaggle session and cell running while using this application.
+
+The tunnel URL and randomly generated API token are temporary. If the Kaggle
+session or startup cell is restarted, run the cell again and replace both
+values in your local `.env`. Do not share the notebook output or token: anyone
+with the URL and token can call the generation endpoint.
+
+The cell starts Ollama, downloads `qwen3:8b` if needed, starts an authenticated
+FastAPI service, exposes it through a temporary Cloudflare Tunnel, and checks
+the tunnel health endpoint. The health endpoint is public; `/generate`
+requires the bearer token.
+
+## Local setup
+
+Run these commands in PowerShell from the repository directory:
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-cp .env_demo .env
+Copy-Item .env_demo .env
 ```
 
-Open `.env` and replace both placeholder values:
+Once the Kaggle cell has printed its connection details, edit `.env` and use
+those values:
 
 ```dotenv
-API_URL=https://your-api-base-url
-API_TOKEN=your-api-token
+API_URL=https://<your-temporary-tunnel>.trycloudflare.com
+API_TOKEN=<token-printed-by-the-kaggle-cell>
 ```
 
-`API_URL` is the base URL. The preprocessing agent appends `/generate` and
-sends the token as a bearer token in the `Authorization` header. Keep the
-private `.env` file out of version control; `.env` is ignored by `.gitignore`.
-Do not commit or share your API token.
+Use the base URL exactly as printed; do **not** append `/generate`. The local
+agents append that path and send the token in the `Authorization: Bearer ...`
+header. `.env` is ignored by Git; keep it private and never commit the token.
 
-### API contract
+## Run the application
 
-The current preprocessing agent expects the configured service to accept a
-`POST` request to `<API_URL>/generate`, authenticated with a bearer token. It
-sends JSON with:
-
-```json
-{
-  "prompt": "The dataset description and preprocessing instructions",
-  "think": false
-}
-```
-
-The response must be JSON with a string-valued `response` field containing the
-agent's JSON preprocessing decisions. The project does not assume a particular
-provider's URL or credentials. Before using a Kaggle-hosted service, confirm
-that its endpoint supports this request format and response shape; adapt the
-request/response handling in `agents_code/preprocessing_agent.py` if that
-service uses a different API contract.
-
-## Run
-
-From the project directory, run:
+With the virtual environment active and the Kaggle API still running:
 
 ```powershell
 python main.py
 ```
 
-When prompted:
+Enter the path to one CSV file and the target column when prompted. The target
+type determines whether classification or regression is recommended.
+Regression recommendations dispatch to the implemented KNN, Random Forest, or
+regularized linear workflow. Classification currently trains only when
+Logistic Regression is the top recommendation; other classification
+recommendations are returned without training. Numerical model metrics and
+final selections are printed to the console.
 
-1. Enter the path to one CSV file.
-2. Enter the name of the target column.
+## API contract
 
-The program generates a data-quality report, requests preprocessing decisions,
-filters the decisions through the validator, and applies valid non-encoding
-operations. It computes dataset and model statistics while categorical
-features still contain their original categories. Recommended encodings are
-applied only after a regularized linear-regression configuration is selected.
-After the train/test split, `StandardScaler` is fit on the training predictors
-and target only; the fitted scalers transform the holdout data. For
-cross-validation, the scalers are fit separately on each fold's training rows
-and applied to that fold's validation rows. This prevents holdout and
-validation statistics from leaking into training. The regression model and
-reported target metrics are in standardized units; the fitted model exposes
-`feature_scaler_` and `target_scaler_` for transforming inputs or converting
-predictions back to the original units. The processed DataFrame is printed to
-the console; the program does not currently save it to a new CSV file.
+The agents send a `POST` request to `<API_URL>/generate`, with a bearer token
+and a JSON body shaped like:
 
-Use a single CSV file for the preprocessing run. The CSV loader can read
-directories, but the main preprocessing loop expects one DataFrame and is not
-set up to process a list of multiple CSV DataFrames as one run.
+```json
+{
+  "prompt": "Dataset description and instructions for the agent",
+  "think": false
+}
+```
 
-## Regularized regression model selection and feature-removal evaluation
+The service responds with JSON containing a string-valued `response` field.
+The Kaggle cell in `kaggle_qwen_api.py` implements this contract. A different
+provider can be used if it supports the same URL path, authentication, request,
+and response format.
 
-`linear_regression.create_folds_and_train()` uses a persisted 80/20 split and
-five-fold cross-validation assignment to train a selected Lasso, Ridge, or
-Elastic Net configuration. Its serialized report includes the model type and
-hyperparameters, plus `feature_removal_tests`, which fits an additional
-five-fold evaluation for each selected feature set with that one feature
-removed. Every reduced model uses the same folds and model configuration as
-the full model.
+## Preprocessing
 
-Each result reports cross-validation mean and population standard deviation
-for R², adjusted R², MAE, and RMSE. Adjusted R² is `null` if the fold has no
-more observations than predictors plus one. `comparison_to_current` is the
-reduced model's mean minus the full model's mean: positive R² change is better,
-while negative MAE or RMSE change is better. If removing the only feature
-leaves no predictors,
-the report includes null metrics and a limitation instead of attempting an
-invalid fit. A `limitation` value of `null` means the reduced model was fit and
-scored normally; a non-null value explains why it could not be evaluated.
-`feature_removal_tests` is the final top-level JSON section, after the split,
-training, and optional holdout statistics.
-
-The optimizer evaluates model configurations using the same feature set and
-fold assignments. At the end, it selects a report within `0.005` mean
-cross-validation R² of the best evaluated configuration. Among those
-candidates, selection prioritizes higher adjusted R² when it is available for
-all candidates, then lower RMSE, lower MAE, and fewer features. If adjusted R²
-is unavailable for any eligible candidate, selection falls back to the other
-available metrics. The selected model and its recorded alpha (and Elastic Net
-l1_ratio) are printed with its metric means and standard deviations.
-
-## Supported preprocessing operations
-
-The agent can recommend only these operations:
+The preprocessing agent can recommend the operations supported by the
+validator:
 
 - **Missing values:** `fill_missing_values`,
   `fill_missing_values_by_group`, `remove_missing_values`
 - **Categorical encoding:** `one_hot_encode`, `label_encode`, `ordinal_encode`
 - **Numeric scaling:** `standard_scale`, `min_max_scale`
-- **Outlier detection:** `detect_outliers`
+- **Outliers:** `detect_outliers` (removes detected rows)
 
-The validator checks the agent's proposed operations against the generated
-dataset report, supported function parameters, column types, and target-column
-restrictions. Outlier detection removes rows identified as outliers; it is not
-merely a report-only check.
-
-Implementation details for the helper functions are in
+The validator checks proposed operations against the dataset report, supported
+parameters, column types, and target-column restrictions. Details are in
 [`preproccessing/preproccesing_README.md`](preproccessing/preproccesing_README.md).
-Dataset loading and report generation are described in
-[`dataset_stats/dataset_stats_readme.md`](dataset_stats/dataset_stats_readme.md).
+
+## Project layout
+
+```text
+.
+├── main.py
+├── kaggle_qwen_api.py
+├── requirements.txt
+├── .env_demo
+├── agents_code/
+│   ├── classification_agent.py
+│   ├── feature_optimization_linear_model.py
+│   ├── linear_regression_agent.py
+│   ├── logistic_regression_agent.py
+│   ├── preprocessing_agent.py
+│   ├── rfr_agent.py
+│   ├── build_knowledge_index.py
+│   ├── retrieve_knowledge.py
+│   ├── store_knowledge.py
+│   ├── knowledge.index
+│   ├── knowledge_base.json
+│   └── knowledge_metadata.json
+├── dataset_stats/
+│   ├── column_analysis.py
+│   ├── description.py
+│   ├── model_statistics.py
+│   ├── model_statistics_classification.py
+│   ├── open_file.py
+│   ├── dataset_stats_readme.md
+│   └── test_*.py
+├── preproccessing/
+│   ├── deferred_encoding.py
+│   ├── drop_rows_with_missing_values.py
+│   ├── impute_missing_values.py
+│   ├── label_encoding.py
+│   ├── min_max_scaler.py
+│   ├── one_hot_encoding.py
+│   ├── ordinal_encoding.py
+│   ├── outlier_detection.py
+│   ├── standard_scaler.py
+│   ├── validation.py
+│   ├── preproccesing_README.md
+│   └── test_deferred_encoding.py
+├── linear_regression/
+│   ├── feature_selection.py
+│   ├── fold_manager.py
+│   ├── linear_model.py
+│   ├── model_selection.py
+│   ├── optimization_loop.py
+│   ├── optimization_workflow.py
+│   ├── results_json.py
+│   ├── split_data.py
+│   ├── folds*.json
+│   └── test_*.py
+├── logistic_regression/
+│   ├── data_split.py
+│   ├── feature_selection.py
+│   ├── folds.py
+│   ├── logistic_model.py
+│   ├── main_logistic_workflow.py
+│   ├── optimization.py
+│   ├── optimization_loop.py
+│   ├── README.md
+│   └── tests/
+├── knn_regression/
+│   ├── data_split.py
+│   ├── feature_selection.py
+│   ├── folds.py
+│   ├── knn_model.py
+│   ├── main_knn_workflow.py
+│   ├── optimization.py
+│   ├── README.md
+│   └── tests/
+├── random_forest_classifier/
+│   ├── data_split.py
+│   ├── feature_selection.py
+│   ├── folds.py
+│   ├── optimization.py
+│   ├── random_forest_model.py
+│   ├── README.md
+│   ├── tuning_report.py
+│   ├── workflow.py
+│   └── tests/
+├── random_forest_regression/
+│   ├── data_split.py
+│   ├── feature_selection.py
+│   ├── folds.py
+│   ├── main_rf_workflow.py
+│   ├── optimization.py
+│   ├── random_forest_model.py
+│   ├── README.md
+│   ├── tuning_report.py
+│   └── tests/
+├── test_main_classification.py
+├── test_main_optimization.py
+├── test_main_random_forest.py
+└── example CSV datasets
+```
+
+Additional package documentation:
+
+- [Dataset statistics](dataset_stats/dataset_stats_readme.md)
+- [KNN regression](knn_regression/README.md)
+- [Logistic regression](logistic_regression/README.md)
+- [Random Forest classification](random_forest_classifier/README.md)
+- [Random Forest regression](random_forest_regression/README.md)
+- [Linear regression](linear_regression/linear_regression_readme.md)
 
 ## Tests
 
-The included tests use `pytest`. Install it if you want to run the test suite:
+Install the runtime dependencies, then run all tests from the repository root:
 
 ```powershell
 python -m pip install pytest
 python -m pytest
 ```
 
-## Project layout
+To run a focused package test suite, for example:
 
-```text
-main.py                         Interactive application entry point
-agents_code/preprocessing_agent.py
-                                Builds the prompt and calls the configured API
-preproccessing/                 Preprocessing functions and decision validation
-dataset_stats/                  CSV loading and dataset reports
-requirements.txt                Runtime Python dependencies
-.env_demo                       Safe template for local API configuration
+```powershell
+python -m pytest knn_regression/tests -q
+python -m pytest random_forest_classifier/tests -q
+python -m pytest random_forest_regression/tests -q
 ```
