@@ -20,19 +20,6 @@ workflow results to the console; it does not save a processed CSV automatically.
 
 ## Models and workflows
 
-### Classification
-
-- **Logistic Regression** is the classification workflow currently connected
-  to `main.py`. Its optimization can evaluate regularized **Lasso**,
-  **Ridge**, and **Elastic Net** configurations, including probability
-  thresholds.
-- A separate **Random Forest Classifier** workflow is implemented in
-  `random_forest_classifier/` and can be called programmatically. It is not
-  currently dispatched by `main.py`.
-- The recommendation prompt also lists `KNeighborsClassifier`, but this
-  repository does not currently contain a corresponding classification
-  workflow. `main.py` does not train it.
-
 ### Regression
 
 `main.py` supports these recommended workflows:
@@ -50,6 +37,19 @@ Model recommendation is not model training: the API returns a candidate
 ranking, and the local Python workflows perform evaluation. See each model
 package's README for its detailed options and limitations.
 
+### Classification
+
+- **Logistic Regression** is the classification workflow currently connected
+  to `main.py`. Its optimization can evaluate regularized **Lasso**,
+  **Ridge**, and **Elastic Net** configurations, including probability
+  thresholds.
+- A separate **Random Forest Classifier** workflow is implemented in
+  `random_forest_classifier/` and can be called programmatically. It is not
+  currently dispatched by `main.py`.
+- The recommendation prompt also lists `KNeighborsClassifier`, but this
+  repository does not currently contain a corresponding classification
+  workflow. `main.py` does not train it.
+  
 ## Start the Kaggle Qwen API
 
 The Kaggle startup script is [`kaggle_qwen_api.py`](kaggle_qwen_api.py). To run
